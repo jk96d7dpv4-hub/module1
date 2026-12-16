@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+
+// Інтерфейс оплати
+interface IPayment { void Pay(decimal sum); }
+
+class Card : IPayment
+{
+    public void Pay(decimal sum) => Console.WriteLine($"  Оплата карткою: {sum} грн");
+}
+
+class Cash : IPayment
+{
+    public void Pay(decimal sum) => Console.WriteLine($"  Оплата готівкою: {sum} грн");
+}
+
+class Order
+{
+    public int Number;
+    public string Description;
+    public double Weight, Distance;
+    public Transport Transport;
+    public decimal Cost;
+
+    public override string ToString() =>
+        $"№{Number} {Description} ({Weight} кг, {Distance} км)";
+}
+
+abstract class Transport
+{
+    public string Name;
+    public bool IsBusy;
+    protected double MaxWeight;
+
+    public abstract decimal CalculateCost(Order o);
+    public virtual bool CanTake(Order o) => o.Weight <= MaxWeight;
+}
+
+class Bike : Transport
+{
+    public Bike() { Name = "Велосипед"; MaxWeight = 10; }
+    public override decimal CalculateCost(Order o) => 20 + 5 * (decimal)o.Distance;
+    public override bool CanTake(Order o) => base.CanTake(o) && o.Distance <= 10;
+}
+
+class Car : Transport
+{
+    public Car() { Name = "Автомобіль"; MaxWeight = 200; }
+    public override decimal CalculateCost(Order o) => 50 + 8 * (decimal)o.Distance + (decimal)o.Weight;
+}
+
+class Truck : Transport
+{
+    public Truck() { Name = "Вантажівка"; MaxWeight = 5000; }
+    public override decimal CalculateCost(Order o) => 200 + 15 * (decimal)o.Distance + 0.5m * (decimal)o.Weight;
+}
+
+class DeliveryService
+{
+    List<Order> active = new List<Order>();
+    List<Order> history = new List<Order>();
+    List<Transport> transports = new List<Transport>();
+    int next = 1;
+
+    public Transport AddTransport(Transport t) { transports.Add(t); return t; }
+
+    public Order CreateOrder(string desc, double weight, double distance)
+    {
+        var o = new Order { Number = next++, Description = desc, Weight = weight, Distance = distance };
+        active.Add(o);
+        return o;
+    }
+
+    public void ShowCosts(Order o)
+    {
+        Console.WriteLine($"Вартість для {o}:");
+        bool any = false;
+        foreach (var t in transports)
+            if (t.CanTake(o)) { Console.WriteLine($"  {t.Name}: {t.CalculateCost(o)} грн"); any = true; }
+        if (!any) Console.WriteLine("  ніхто не може взяти");
+    }
+
+    public void Assign(Order o, Transport t)
+    {
+        if (o.Transport != null || t.IsBusy || !t.CanTake(o))
+        {
+            Console.WriteLine($"Не вдалося призначити {o} на {t.Name}");
+            return;
+        }
+        o.Transport = t;
+        o.Cost = t.CalculateCost(o);
+        t.IsBusy = true;
+        Console.WriteLine($"Призначено {o} на {t.Name}");
+    }
+
+    public void Deliver(Order o, IPayment payment)
+    {
+        if (o.Transport == null || !active.Contains(o))
+        {
+            Console.WriteLine($"Не можна доставити {o}");
+            return;
+        }
+        Console.WriteLine($"Доставлено {o}");
+        payment.Pay(o.Cost);
+        o.Transport.IsBusy = false;
+        active.Remove(o);
+        history.Add(o);
+    }
+
+    public void ShowAll()
+    {
+        Console.WriteLine("\nАктивні замовлення:");
+        foreach (var o in active)
+            Console.WriteLine($"  {o} | {(o.Transport?.Name ?? "без транспорту")}");
+        Console.WriteLine("Історія доставок:");
+        foreach (var o in history)
+            Console.WriteLine($"  {o} | {o.Transport.Name} | {o.Cost} грн");
+    }
+}
+
+class Program
+{
+    static void Main()
+    {
+        var s = new DeliveryService();
+
+        // 1. Створення
+        var bike = s.AddTransport(new Bike());
+        var car = s.AddTransport(new Car());
+        var truck = s.AddTransport(new Truck());
+
+        var o1 = s.CreateOrder("Піца", 2, 5);
+        var o2 = s.CreateOrder("Документи", 1, 15);
+        var o3 = s.CreateOrder("Мікрохвильовка", 50, 8);
+        var o4 = s.CreateOrder("Меблі", 800, 20);
+        var o5 = s.CreateOrder("Діван", 6000, 10);
+
+        
+        foreach (var o in new[] { o1, o2, o3, o4, o5 }) s.ShowCosts(o);
+
+        
+        Console.WriteLine();
+        s.Assign(o1, bike);    
+        s.Assign(o2, bike);    
+        s.Assign(o2, car);     
+        s.Assign(o4, car);     
+        s.Assign(o4, truck);  
+        s.Assign(o5, truck);   
+
+        // 4. Доставка
+        Console.WriteLine();
+        s.Deliver(o3, new Card());  // не призначене
+        s.Deliver(o1, new Card());  // ок
+        s.Deliver(o2, new Cash());  // ок
+        s.Deliver(o1, new Cash());  // вже доставлене
+        s.Assign(o3, bike);         // вільний, але важке
+        s.Assign(o3, car);          // ок
+        s.Deliver(o3, new Cash());
+
+        // 5. Підсумок
+        s.ShowAll();
+    }
+}
